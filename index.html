@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Drone 3001 — Dashboard</title>
+  <style>
+    :root{--bg:#071026;--card:#071827;--muted:#9aa4b2;--accent:#1e90ff}
+    *{box-sizing:border-box}
+    body{font-family:Inter, system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;background:linear-gradient(180deg,#021028 0%, #071a2a 100%);color:#e6eef6;margin:0;padding:24px}
+    .wrap{max-width:1000px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .card{background:rgba(255,255,255,0.03);padding:16px;border-radius:10px;box-shadow:0 6px 18px rgba(2,6,23,0.6);margin-bottom:14px}
+    .grid{display:grid;gap:12px}
+    .grid.cols-2{grid-template-columns:1fr 360px}
+    dl{display:grid;grid-template-columns:110px 1fr;gap:6px 12px}
+    dt{color:var(--muted);font-size:13px}
+    dd{margin:0}
+    .logs{max-height:420px;overflow:auto}
+    .log{padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);margin-bottom:8px}
+    .muted{color:var(--muted);font-size:13px}
+    .btn{display:inline-block;padding:8px 12px;border-radius:8px;background:var(--accent);color:white;text-decoration:none;border:none;cursor:pointer}
+    form label{display:block;margin-bottom:6px;font-size:13px;color:var(--muted)}
+    input, select{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    .row{display:flex;gap:8px}
+    .small{font-size:13px}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    .error{color:#ffb3b3}
+    .success{color:#b3ffda}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Drone Dashboard — ID <span id="droneId">3001</span></h1>
+      <div class="muted">Backend: <span id="backendUrl">-</span></div>
+    </header>
+
+    <div class="grid cols-2">
+      <section class="card">
+        <h2 style="margin-top:0;margin-bottom:8px">Config</h2>
+        <div id="configArea">
+          <p class="muted">Loading config...</p>
+        </div>
+      </section>
+
+      <aside class="card">
+        <h3 style="margin-top:0;margin-bottom:8px">Add new log</h3>
+        <form id="addLogForm">
+          <label>Country</label>
+          <input name="country" placeholder="e.g. Thailand" required />
+          <label>Drone name</label>
+          <input name="drone_name" placeholder="e.g. SkyScout" required />
+          <label>Celsius</label>
+          <input name="celsius" type="number" step="0.1" placeholder="e.g. 36.5" required />
+          <div style="margin-top:8px" class="row">
+            <button class="btn" type="submit">Send log</button>
+            <button id="refreshBtn" type="button" class="btn" style="background:#2b9be6">Refresh</button>
+          </div>
+          <p id="formMsg" class="small muted" style="margin-top:8px"></p>
+        </form>
+      </aside>
+    </div>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h2 style="margin:0">Logs</h2>
+        <div class="small muted">Showing page <span id="pageNum">1</span></div>
+      </div>
+      <div id="logsArea" class="logs">
+        <p class="muted">Loading logs...</p>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button id="prevBtn" class="btn" style="background:#223a5b">Prev</button>
+        <button id="nextBtn" class="btn" style="background:#223a5b">Next</button>
+        <div style="margin-left:auto" class="muted">Total: <span id="totalCount">-</span></div>
+      </div>
+    </section>
+
+    <footer>
+      Note: ถ้า backend ไม่ได้รันที่ <code>http://localhost:3000</code> ให้แก้ค่า DEFAULT_BASE ในสคริปต์ด้านล่างเป็นที่อยู่ของเซิร์ฟเวอร์ของคุณ
+    </footer>
+  </div>
+
+  <script>
+    // ========== CONFIG ==========
+    const DRONE_ID = 3001; // ถูกตั้งตายตัวตามที่ขอ
+    // เปลี่ยน DEFAULT_BASE เป็น URL ของ backend ของคุณ (ใช้ค่า srv-d45mtn24d50c73c4br7g ตามที่ให้มา)
+    const DEFAULT_BASE = 'https://srv-d45mtn24d50c73c4br7g'; // <-- ถ้า deploy เป็น subdomain / port ต่าง ให้แก้ที่นี่
+    document.getElementById('droneId').textContent = DRONE_ID;
+    document.getElementById('backendUrl').textContent = DEFAULT_BASE;
+
+    let currentPage = 1;
+    const perPage = 12;
+
+    async function getConfig() {
+      const el = document.getElementById('configArea');
+      try {
+        const res = await fetch(`${DEFAULT_BASE}/configs/${DRONE_ID}`);
+        if (!res.ok) throw new Error('Config not found (' + res.status + ')');
+        const data = await res.json();
+        el.innerHTML = `
+          <dl>
+            <dt>Drone ID</dt><dd>${escapeHtml(data.drone_id)}</dd>
+            <dt>Name</dt><dd>${escapeHtml(data.drone_name)}</dd>
+            <dt>Light</dt><dd>${escapeHtml(data.light ?? '-')}</dd>
+            <dt>Country</dt><dd>${escapeHtml(data.country ?? '-')}</dd>
+            <dt>Weight</dt><dd>${escapeHtml(data.weight ?? '-')}</dd>
+            <dt>Condition</dt><dd>${escapeHtml(data.condition ?? '-')}</dd>
+          </dl>
+        `;
+      } catch (err) {
+        el.innerHTML = `<p class="muted error">ไม่สามารถโหลด config: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    async function getLogs(page = 1) {
+      const area = document.getElementById('logsArea');
+      const totalEl = document.getElementById('totalCount');
+      const pageEl = document.getElementById('pageNum');
+      area.innerHTML = '<p class="muted">Loading logs...</p>';
+      try {
+        const res = await fetch(`${DEFAULT_BASE}/logs/${DRONE_ID}?page=${page}&perPage=${perPage}`);
+        if (!res.ok) throw new Error('Failed to fetch logs (' + res.status + ')');
+        const body = await res.json();
+        const items = body.items || [];
+        totalEl.textContent = body.total ?? items.length;
+        pageEl.textContent = page;
+        if (items.length === 0) {
+          area.innerHTML = '<p class="muted">No logs yet</p>';
+          return;
+        }
+        area.innerHTML = items.map(it => (`
+          <article class="log">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <div><strong>${escapeHtml(it.drone_name || '—')}</strong> <span class="muted">(ID ${escapeHtml(it.drone_id)})</span></div>
+              <div class="muted small">${new Date(it.created).toLocaleString()}</div>
+            </div>
+            <div style="display:flex;gap:12px;align-items:center">
+              <div><span class="muted">Country</span><div>${escapeHtml(it.country || '-')}</div></div>
+              <div><span class="muted">Temp</span><div>${escapeHtml(String(it.celsius ?? '-'))} °C</div></div>
+            </div>
+          </article>
+        `)).join('');
+      } catch (err) {
+        area.innerHTML = `<p class="muted error">Error loading logs: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    // POST new log
+    document.getElementById('addLogForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const fm = new FormData(form);
+      const payload = {
+        drone_id: DRONE_ID,
+        drone_name: fm.get('drone_name'),
+        country: fm.get('country'),
+        celsius: Number(fm.get('celsius'))
+      };
+      const msg = document.getElementById('formMsg');
+      msg.textContent = 'Sending...';
+      try {
+        const res = await fetch(`${DEFAULT_BASE}/logs`, {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const txt = await res.text().catch(()=>null);
+          throw new Error(res.status + ' ' + (txt || res.statusText));
+        }
+        const newItem = await res.json();
+        msg.textContent = 'Sent ✓';
+        msg.className = 'small success';
+        form.reset();
+        currentPage = 1;
+        await getLogs(currentPage);
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+        msg.className = 'small error';
+      }
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', () => getLogs(currentPage));
+    document.getElementById('prevBtn').addEventListener('click', () => { if (currentPage>1) { currentPage--; getLogs(currentPage); } });
+    document.getElementById('nextBtn').addEventListener('click', () => { currentPage++; getLogs(currentPage); });
+
+    function escapeHtml(s){ if (s===null || s===undefined) return ''; return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"})[c]); }
+
+    // initial load
+    getConfig();
+    getLogs(currentPage);
+  </script>
+</body>
+</html>
